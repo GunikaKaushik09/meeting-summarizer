@@ -97,32 +97,7 @@ Set the "API base URL" field in the page to `http://localhost:8000` (default).
 
 Supported audio formats: `.mp3 .wav .m4a .mp4 .webm .ogg .flac`
 
-## LLM prompt used for summarization
 
-> "Summarize this meeting transcript into key decisions and action items."
-
-Extended with a JSON schema instruction so the response is parsed reliably
-(see `backend/app/summarizer.py` for the full prompt).
-
-## Evaluation notes
-
-- **Transcription accuracy:** local mode uses Whisper `base` by default; bump
-  to `small`/`medium` in `asr.py` for better accuracy at the cost of speed.
-- **Summary quality / prompt effectiveness:** the prompt explicitly forbids
-  inventing information not present in the transcript, and returns empty
-  lists rather than guessing when no decisions/action items are present.
-- **Code structure:** clear separation between ASR, LLM, persistence, and API
-  layers so each piece (e.g. swapping ASR providers) can change independently.
-
-## Submission checklist (per assignment guidelines)
-
-- [x] App runs without errors (`uvicorn` + static frontend, tested with
-      FastAPI's TestClient during development)
-- [x] No `node_modules`, `.env`, build artifacts, or editor folders committed
-      (see `.gitignore`)
-- [x] Only dependencies strictly required are listed in `requirements.txt`
-- [x] Branch: `main`
-- [x] Repo intended to be public / open-source
 
 ## Demo video
 
