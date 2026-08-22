@@ -1,0 +1,28 @@
+# --- Environments / secrets ---
+.env
+*.env
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- Node (if any tooling is added later) ---
+node_modules/
+dist/
+.next/
+out/
+
+# --- Editors ---
+.vscode/
+.idea/
+
+# --- App data ---
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/meetings.db
+
+# --- OS ---
+.DS_Store

@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Meeting Summarizer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #171a21;
+    --border: #2a2e38;
+    --text: #e7e9ee;
+    --muted: #9aa1ac;
+    --accent: #6ea8fe;
+    --ok: #4caf7d;
+    --warn: #e0a94b;
+    --err: #e0605f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 40px 16px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  p.sub { color: var(--muted); margin-top: 0; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 30px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .dropzone.dragover { border-color: var(--accent); }
+  .dropzone input { display: none; }
+
+  button {
+    background: var(--accent);
+    color: #0b0d11;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 12px;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .status-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .status-uploaded, .status-transcribing, .status-summarizing {
+    background: rgba(224, 169, 75, 0.15); color: var(--warn);
+  }
+  .status-done { background: rgba(76, 175, 125, 0.15); color: var(--ok); }
+  .status-failed { background: rgba(224, 96, 95, 0.15); color: var(--err); }
+
+  h3 { margin-bottom: 6px; }
+  ul { margin-top: 4px; padding-left: 20px; }
+  .action-item { margin-bottom: 6px; }
+  .action-item .meta { color: var(--muted); font-size: 0.85rem; }
+
+  .meeting-list-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .meeting-list-item:hover { color: var(--accent); }
+  .meeting-list-item:last-child { border-bottom: none; }
+
+  #transcriptBox {
+    white-space: pre-wrap;
+    max-height: 200px;
+    overflow-y: auto;
+    background: #0b0d11;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .config-note {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎙️ Meeting Summarizer</h1>
+  <p class="sub">Upload a meeting recording to get a transcript, summary, and action items.</p>
+
+  <div class="card">
+    <label for="apiBase" style="font-size:0.85rem; color:var(--muted);">API base URL</label><br/>
+    <input id="apiBase" type="text" value="http://localhost:8000" style="width:100%; padding:8px; border-radius:6px; border:1px solid var(--border); background:#0b0d11; color:var(--text);" />
+
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept=".mp3,.wav,.m4a,.mp4,.webm,.ogg,.flac" />
+      <p id="dropText">Click or drag an audio file here (.mp3, .wav, .m4a, .ogg, .flac)</p>
+    </div>
+    <button id="uploadBtn" disabled>Upload &amp; Process</button>
+    <p class="config-note">Processing happens in the background; this page polls for status automatically.</p>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none;">
+    <h3>Result <span id="statusBadge" class="status-badge"></span></h3>
+    <div id="resultBody"></div>
+  </div>
+
+  <div class="card">
+    <h3>Past Meetings</h3>
+    <div id="meetingList"><p class="sub">Loading…</p></div>
+  </div>
+</div>
+
+<script>
+const apiBaseInput = document.getElementById('apiBase');
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+const uploadBtn = document.getElementById('uploadBtn');
+const dropText = document.getElementById('dropText');
+const resultCard = document.getElementById('resultCard');
+const resultBody = document.getElementById('resultBody');
+const statusBadge = document.getElementById('statusBadge');
+const meetingList = document.getElementById('meetingList');
+
+let selectedFile = null;
+let pollTimer = null;
+
+function apiBase() { return apiBaseInput.value.replace(/\/$/, ''); }
+
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+dropzone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) {
+    selectedFile = e.dataTransfer.files[0];
+    dropText.textContent = `Selected: ${selectedFile.name}`;
+    uploadBtn.disabled = false;
+  }
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) {
+    selectedFile = fileInput.files[0];
+    dropText.textContent = `Selected: ${selectedFile.name}`;
+    uploadBtn.disabled = false;
+  }
+});
+
+uploadBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+  uploadBtn.disabled = true;
+  uploadBtn.textContent = 'Uploading…';
+
+  const formData = new FormData();
+  formData.append('file', selectedFile);
+
+  try {
+    const res = await fetch(`${apiBase()}/meetings/upload`, { method: 'POST', body: formData });
+    if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+    const meeting = await res.json();
+    resultCard.style.display = 'block';
+    renderResult(meeting);
+    pollMeeting(meeting.id);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    uploadBtn.disabled = false;
+    uploadBtn.textContent = 'Upload & Process';
+  }
+});
+
+function pollMeeting(id) {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    const res = await fetch(`${apiBase()}/meetings/${id}`);
+    if (!res.ok) return;
+    const meeting = await res.json();
+    renderResult(meeting);
+    if (meeting.status === 'done' || meeting.status === 'failed') {
+      clearInterval(pollTimer);
+      loadMeetingList();
+    }
+  }, 2500);
+}
+
+function renderResult(m) {
+  statusBadge.textContent = m.status;
+  statusBadge.className = `status-badge status-${m.status}`;
+
+  let html = '';
+  if (m.status === 'failed') {
+    html += `<p style="color:var(--err)">Processing failed: ${m.error || 'unknown error'}</p>`;
+  }
+  if (m.summary) {
+    html += `<h4>Summary</h4><p>${escapeHtml(m.summary)}</p>`;
+  }
+  if (m.key_decisions && m.key_decisions.length) {
+    html += `<h4>Key Decisions</h4><ul>${m.key_decisions.map(d => `<li>${escapeHtml(d)}</li>`).join('')}</ul>`;
+  }
+  if (m.action_items && m.action_items.length) {
+    html += `<h4>Action Items</h4><ul>${m.action_items.map(a => `
+      <li class="action-item">${escapeHtml(a.task || '')}
+        <div class="meta">${a.owner ? 'Owner: ' + escapeHtml(a.owner) : ''} ${a.due ? '· Due: ' + escapeHtml(a.due) : ''}</div>
+      </li>`).join('')}</ul>`;
+  }
+  if (m.transcript) {
+    html += `<h4>Transcript</h4><div id="transcriptBox">${escapeHtml(m.transcript)}</div>`;
+  }
+  if (!html) html = '<p class="sub">Processing…</p>';
+  resultBody.innerHTML = html;
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+async function loadMeetingList() {
+  try {
+    const res = await fetch(`${apiBase()}/meetings`);
+    const meetings = await res.json();
+    if (!meetings.length) {
+      meetingList.innerHTML = '<p class="sub">No meetings yet.</p>';
+      return;
+    }
+    meetingList.innerHTML = meetings.map(m => `
+      <div class="meeting-list-item" onclick="openMeeting('${m.id}')">
+        <span>${escapeHtml(m.filename)}</span>
+        <span class="status-badge status-${m.status}">${m.status}</span>
+      </div>
+    `).join('');
+  } catch (err) {
+    meetingList.innerHTML = '<p class="sub">Could not reach API.</p>';
+  }
+}
+
+async function openMeeting(id) {
+  const res = await fetch(`${apiBase()}/meetings/${id}`);
+  const meeting = await res.json();
+  resultCard.style.display = 'block';
+  renderResult(meeting);
+  if (meeting.status !== 'done' && meeting.status !== 'failed') {
+    pollMeeting(id);
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+loadMeetingList();
+</script>
+</body>
+</html>
